@@ -1,0 +1,73 @@
+name: CI - Full Regression Tests
+
+on:
+  schedule:
+    # Run nightly at 2 AM UTC
+    - cron: '0 2 * * *'
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  full-regression:
+    runs-on: ubuntu-latest
+    env:
+      PYTHONPATH: src
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      
+      - name: Cache pip packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ runner.os }}-${{ hashFiles('requirements.txt') }}
+          restore-keys: |
+            pip-${{ runner.os }}-
+      
+      - name: Cache testmon database
+        uses: actions/cache@v4
+        with:
+          path: .testmondata
+          key: testmon-${{ runner.os }}-main-${{ github.sha }}
+          restore-keys: |
+            testmon-${{ runner.os }}-main-
+            testmon-${{ runner.os }}-
+      
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      
+      # Run full test suite (ignore testmon selection) with coverage
+      - name: Run full regression tests
+        run: pytest --testmon-noselect --junitxml=test-results.xml --cov=src --cov-report=xml:coverage.xml --cov-report=html:coverage-html --cov-report=term
+      
+      - name: Upload test results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results-regression
+          path: test-results.xml
+          retention-days: 30
+      
+      - name: Upload coverage XML
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage-report-xml
+          path: coverage.xml
+          retention-days: 30
+      
+      - name: Upload coverage HTML
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage-report-html
+          path: coverage-html/
+          retention-days: 30

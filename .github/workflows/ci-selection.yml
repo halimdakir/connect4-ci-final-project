@@ -1,0 +1,65 @@
+name: CI - Test Selection
+
+on:
+  push:
+    branches-ignore:
+      - main
+  pull_request:
+
+jobs:
+  test-selection:
+    runs-on: ubuntu-latest
+    env:
+      PYTHONPATH: src
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      
+      # Cache pip packages for faster installs
+      - name: Cache pip packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ runner.os }}-${{ hashFiles('requirements.txt') }}
+          restore-keys: |
+            pip-${{ runner.os }}-
+      
+      # Cache testmon database with hierarchical restore-keys
+      - name: Cache testmon database
+        uses: actions/cache@v4
+        with:
+          path: .testmondata
+          key: testmon-${{ runner.os }}-${{ github.ref_name }}-${{ github.sha }}
+          restore-keys: |
+            testmon-${{ runner.os }}-${{ github.ref_name }}-
+            testmon-${{ runner.os }}-main-
+            testmon-${{ runner.os }}-
+      
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      
+      # Run test selection with cold start detection
+      - name: Run selected tests
+        run: |
+          if [ -f ".testmondata" ]; then
+            echo "Testmon database found - running selected tests"
+            pytest --testmon --junitxml=test-results.xml
+          else
+            echo "Cold start - no testmon database, running all tests"
+            pytest --testmon --junitxml=test-results.xml
+          fi
+      
+      # Upload test results as artifact
+      - name: Upload test results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results-selection
+          path: test-results.xml
+          retention-days: 7

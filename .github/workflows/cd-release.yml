@@ -1,0 +1,67 @@
+name: CD - Release Artifact
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      PYTHONPATH: src
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      
+      - name: Cache pip packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ runner.os }}-${{ hashFiles('requirements.txt') }}
+          restore-keys: |
+            pip-${{ runner.os }}-
+      
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      
+      # Run FULL test suite before release (ignore selection)
+      - name: Verify all tests pass
+        run: pytest --testmon-noselect --junitxml=test-results.xml
+      
+      # Create release artifact
+      - name: Create release package
+        run: |
+          mkdir -p dist
+          zip -r dist/connect4-${{ github.ref_name }}.zip \
+            src/ \
+            tests/ \
+            requirements.txt \
+            pytest.ini \
+            README.md \
+            -x "*.pyc" -x "__pycache__/*" -x ".testmondata"
+      
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v1
+        with:
+          files: dist/connect4-${{ github.ref_name }}.zip
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      
+      - name: Upload release test results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results-release-${{ github.ref_name }}
+          path: test-results.xml
+          retention-days: 90
